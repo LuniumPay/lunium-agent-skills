@@ -3,7 +3,7 @@ name: luniumpay-pix-charge
 description: "Receber Pix de um pagador brasileiro e liquidar em USDT/USDC na carteira do dono (ou em saldo em reais) com a LuniumPay. Use quando o usuário quiser \"receber Pix em USDT\", cobrar em reais com entrega em cripto, gerar QR Pix por API, montar checkout Pix → stablecoin em Next.js, Express, FastAPI ou Supabase, ou tratar retenção (hold_reason), recebimento_sem_autorizacao e limite_do_pagador. Receitas por stack, componente de checkout e script de teste no sandbox. EN: Accept a Pix payment from a Brazilian customer and settle USDT/USDC to the owner wallet (or BRL balance) with LuniumPay: Pix QR by API, Pix → stablecoin checkout in Next.js, Express, FastAPI or Supabase, holds and account-readiness errors. Stack recipes and sandbox smoke script included."
 license: MIT
 metadata:
-  version: "3.0.1"
+  version: "3.0.2"
   api: "1.55.0"
 ---
 
@@ -83,8 +83,8 @@ Produção: chave `lun_live_` da conta real, com o upgrade de conta feito e as c
 - A API **não valida o dígito verificador** de `payer_tax_number`: CPF digitado errado gera QR
   normalmente e o Pix volta como `refunded` (`refund_reason=PAYER_MISMATCH`). Valide no app
   antes de chamar (`documentoValido` nas receitas). Formato errado → `documento_invalido`.
-- `payer_name` é opcional (só informativo). `delivery_mode` (`full`|`split`) existe só para
-  `chain: "liquid"` (DePix); ignore nas demais redes.
+- `payer_name` é opcional (só informativo). `delivery_mode` (`full`|`split`) não se aplica
+  às redes do catálogo atual: omita.
 - Pagador estreante tem teto baixo: `erro=limite_do_pagador` → ofereça valor
   menor; o teto sobe com o histórico. Não divida a compra em vários Pix para
   contornar. `pagador_bloqueado` (`acao: parar`): esse CPF/CNPJ não paga por aqui; nunca troque o documento.

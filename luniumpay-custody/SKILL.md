@@ -3,7 +3,7 @@ name: luniumpay-custody
 description: "Receber Pix em saldo em reais na LuniumPay (sem carteira fixa), separar por cliente com subcontas, sacar em cripto para uma rota do catálogo, transferir entre subcontas e pagar Pix com o saldo (hoje em manutenção na produção). Use quando o dono do app não tem carteira, quer acumular e sacar depois, opera marketplace/plataforma com vários clientes finais, ou precisa entender retenção, carência e em_manutencao. EN: Receive Pix into a BRL custody balance (no fixed wallet), per-customer sub-accounts, withdraw as crypto to a catalog route, internal transfers, pay Pix from the balance (currently under maintenance in production). Use for marketplaces/platforms or owners without a wallet."
 license: MIT
 metadata:
-  version: "3.0.1"
+  version: "3.0.2"
   api: "1.55.0"
 ---
 
@@ -52,7 +52,7 @@ produção.
 ```
 - `asset` minúsculo e `chain` de uma rota `entregavel: true` de `GET /cashin/catalog` (aliases aceitos:
   `trc20`, `erc20`, `bep20`, `sol`, `base`…). A criação revalida a rota: `rede_indisponivel`/`asset_invalido`
-  → ofereça outra rota do catálogo. DePix/Liquid não vale para saque do saldo. `payout_tag` obrigatório em
+  → ofereça outra rota do catálogo. `payout_tag` obrigatório em
   redes com memo (XRP, XLM, TON…), senão 400 `memo_obrigatorio`. Não há prévia pública de saque.
 - `max_debited_cents` protege contra taxa maior que o esperado (409 `taxa_alterada`).
 - Resposta: `debited_cents` (valor + taxa), `fee_cents`, `settlement_status`

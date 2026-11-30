@@ -31,7 +31,7 @@
 `QUOTE_CREATED → AWAITING_DEPOSIT → DEPOSIT_DETECTED → DEPOSIT_CONFIRMED → SELLING → SOLD → FORWARDING → PAYING_OUT → COMPLETED`
 - Só `COMPLETED` conclui. `pix_e2e`, `receipt_url`, `receipt_pdf_url`, `verify_url` aparecem aí (o comprovante pode vir depois: `cashout.receipt_ready`).
 - `DELAYED`, `PROCESSING`, `PAYING_OUT`, `MANUAL_REVIEW`: em andamento. **Nenhum autoriza novo depósito.**
-- `AWAITING_REFUND_ADDRESS` (`refund_address_required: true`, `refund_network`, `refund_asset`): peça ao cliente a carteira dele nessa rede e envie `POST /cash-outs/{id}/refund-address {"refund_address"}`. `deposit_from` é informativo; nunca "devolver para a origem".
+- `AWAITING_REFUND_ADDRESS` (`refund_address_required: true`, `refund_network`, `refund_asset`): peça ao cliente a carteira dele nessa rede e envie `POST /cash-outs/{id}/refund-address {"refund_address"}`. A devolução sai em USDT na Polygon; a carteira da criação só vale para a devolução automática em venda na Polygon. `deposit_from` é informativo; nunca "devolver para a origem".
 - `REFUNDING_CRYPTO` / `REFUNDING` → `REFUNDED` (`refund_tx_hash`, ativo e valor reais da devolução). `provider_return_txid` não é devolução ao cliente.
 - `EXPIRED` (cotação venceu sem depósito) · `FAILED`.
 

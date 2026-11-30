@@ -3,7 +3,7 @@ name: luniumpay-crypto-sale
 description: "Pagar uma chave Pix ou um Pix copia e cola usando cripto (cash-out da LuniumPay) — cotação, aceite, depósito on-chain e Pix com comprovante E2E. Use quando o usuário quiser transformar USDT/USDC (ou outro ativo do catálogo) em reais numa conta Pix, ou pagar um boleto Pix com cripto. EN: Pay a Pix key or Pix copy-and-paste code with crypto (LuniumPay cash-out): quote, accept, on-chain deposit, Pix paid with a Central Bank receipt. Use to turn USDT/USDC into BRL on a Pix account."
 license: MIT
 metadata:
-  version: "3.0.1"
+  version: "3.0.2"
   api: "1.55.0"
 ---
 
@@ -59,8 +59,15 @@ Desvios: `DELAYED`, `PROCESSING`, `MANUAL_REVIEW`, `AWAITING_REFUND_ADDRESS`,
 `refund_network`/`refund_asset` e envie `POST /cash-outs/{id}/refund-address`
 `{"refund_address": "<carteira do cliente>"}`. A ordem segue `REFUNDING → REFUNDED`
 (`refund_tx_hash`). `deposit_from` é informativo: nunca devolva "para a origem" (pode ser
-corretora). Não existe devolução automática sem esse passo. O valor e o ativo devolvidos vêm na ordem
-(`refund_tx_hash` e campos de devolução): mostre o que a API diz, não calcule por conta própria.
+corretora). O valor e o ativo devolvidos vêm na ordem (`refund_tx_hash` e campos de devolução):
+mostre o que a API diz, não calcule por conta própria.
+
+Desde 30/11/2026: a devolução sai em USDT na rede Polygon e só para carteira autorizada. A
+`refund_address` enviada na criação continua validada no formato da rede da venda, mas só autoriza a
+devolução automática quando a venda é na Polygon. Em venda de outra rede (inclusive Ethereum, BSC e
+Base, com endereço `0x…`), a ordem para em `AWAITING_REFUND_ADDRESS` e você envia uma carteira
+Polygon. A carteira gravada não é trocada (409 `refund_address_imutavel`): confirme com o cliente
+antes. Pela API a chave basta; no painel, informar a carteira pede um código enviado por e-mail.
 
 ## Limites
 Por transação e por dia por CPF/CNPJ de quem RECEBE o Pix (renova à meia-noite de Brasília): leia
