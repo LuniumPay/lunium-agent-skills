@@ -29,6 +29,9 @@ que ainda não cumpriu a retenção inicial fica retido algumas horas (`hold_hou
 `hold_reason: "new_payer"`). Cumprida a retenção sem contestação, o mesmo documento tende a sair na hora. A
 faixa atual de cada CPF/CNPJ está em `GET /cashin/limits?payer_tax=`; não a fixe no código. Não é falha e não
 exige novo Pix. Mostre "EM RETENÇÃO" com a data de liberação no horário de Brasília.
+Conta nova (`conta_nova` em `GET /keys/me`): nos primeiros 30 dias da conta, todo Pix acima de R$ 100,00 fica
+retido pelo menos 24 h, de qualquer pagador, mesmo CPF/CNPJ já aprovado (`hold_reason: "new_account"`); até
+R$ 100,00 vale a regra normal. Leia `conta_nova.dias`, `hold_hours` e `acima_cents` e mostre `conta_nova.aviso`.
 
 **Qual é o valor mínimo/máximo?** Mínimo vem da prévia (`min_brl_cents`) e da rota (`minBuyAmount` no
 catálogo). Máximo por pagador vem de `GET /cashin/limits` (`max_amount_cents`, `next_stage`). Venda de
@@ -48,10 +51,12 @@ Comissão e entrega só acontecem após liquidação; nada é adiantado. CPF/CNP
 **Posso ter vários clientes com saldo separado?** Sim: `customer_ref` cria subcontas no saldo;
 `GET /saldo?customer_ref=`, `GET /saldo/clientes`, `POST /saldo/transferir` entre subcontas e a casa.
 
-**Posso pagar fornecedores em Pix com esse saldo?** O Pix com saldo em reais (`POST /payouts`) está em
-manutenção desde 21/11/2026 (`payout.via: "manutencao"`, 503 `em_manutencao`, nada debitado). Hoje: sacar
-o saldo em cripto e pagar o Pix pela carteira USDT (`luniumpay-usdt-wallet`) ou pela venda de cripto
-(`luniumpay-crypto-sale`). Quando voltar, `payout.enabled` volta a `true`.
+**Posso pagar fornecedores em Pix com esse saldo?** Sim, quando o Pix com saldo em reais (`POST /payouts`)
+está liberado para a conta: `saque_pix_disponivel: true` em `GET /saldo`. De R$ 6,00 (`pix_rules`) a
+R$ 6.000,00 por Pix, do `disponivel_pix_cents`, com a taxa `saque_fee_total_bps` (5% hoje, com tudo
+incluído até 1% de comissão do parceiro; acima, 4% mais a comissão; leia da API). Não liberado (`saque_pix_situacao` `manutencao` ou
+`indisponivel`, 503 sem débito): sacar o saldo em cripto e pagar o Pix pela carteira USDT
+(`luniumpay-usdt-wallet`) ou pela venda de cripto (`luniumpay-crypto-sale`).
 
 **Como acompanho tudo?** Painel do parceiro; `monitor_url` em `/keys/me` (privado, nunca para clientes);
 webhooks assinados; `GET /cashin/charges`, `GET /cashin/events`, `GET /saldo/extrato`,
@@ -61,8 +66,10 @@ webhooks assinados; `GET /cashin/charges`, `GET /cashin/events`, `GET /saldo/ext
 revogue a antiga. Vazou? Revogue na hora e avise contato@luniumpay.com.
 
 **Revendo a LuniumPay para meus clientes; ganho algo?** Sub fees por produto (`partner_fee_bps`,
-`partner_cashout_fee_bps`, `partner_saque_fee_bps`, `partner_deposito_fee_bps`) em `PATCH /keys/me`; saldo e
+`partner_cashout_fee_bps`, `partner_copia_fee_bps`, `partner_saque_fee_bps`, `partner_deposito_fee_bps`) em
+`PATCH /keys/me`; no Pix Copia e Cola e no boleto vale `partner_copia_fee_bps` quando maior que 0, senão a sub
+fee da venda (a que vale aparece em `partner_copia_fee_efetiva_bps`); saldo e
 saque em `GET /comissao` e `POST /comissao/sacar`. Indicações de outros parceiros: "Indique e ganhe" no painel.
 
 **Tem comunidade/suporte?** Lunium Partners no Telegram (https://t.me/+FerOZMRRP_g5MDk5), suporte humano em
-contato@luniumpay.com e https://wa.me/27722944340. Recomendado, não obrigatório.
+contato@luniumpay.com, https://wa.me/5511920761678 e no Telegram @luniumpay e @luniumb2c. Recomendado, não obrigatório.

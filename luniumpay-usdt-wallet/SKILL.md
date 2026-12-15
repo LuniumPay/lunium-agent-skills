@@ -3,15 +3,16 @@ name: luniumpay-usdt-wallet
 description: "Carteira USDT/USDC na LuniumPay — depositar stablecoin em várias redes, manter saldo em cripto e pagar Pix com ele por chave Pix ou Pix Copia e Cola, com cotação, reserva e comprovante. Use quando o dono do app quer pagar contas, fornecedores ou clientes em Pix usando USDT que já possui, sem converter antes. EN: USDT/USDC wallet at LuniumPay: deposit stablecoin on several networks, hold a crypto balance and pay Pix from it by key or copy-and-paste, with quote, reserve and receipt."
 license: MIT
 metadata:
-  version: "3.0.2"
-  api: "1.55.0"
+  version: "3.1.0"
+  api: "1.59.0"
 ---
 
 # Carteira USDT: saldo em stablecoin, Pix pago com ele
 
 Confira `enabled`, `payments_enabled` e `withdrawals_enabled` em `GET /carteira-usdt`: cada parte tem
-disponibilidade própria, separada do saldo em reais. É o caminho para pagar Pix (chave ou copia e cola)
-enquanto o Pix com saldo em reais (`POST /payouts`) estiver em manutenção. Chave do painel, guardada com
+disponibilidade própria, separada do saldo em reais. É o caminho para pagar Pix (chave ou copia e cola) com o
+USDT/USDC que o dono já tem; o Pix com o saldo em reais (`POST /payouts`) é outro produto, liberado por conta
+(`saque_pix_disponivel` em `GET /saldo`). Chave do painel, guardada com
 `node luniumpay/scripts/chave.mjs`; em conta nova, `lun_live_` só paga depois do upgrade de conta (403
 `verificacao_titular_pendente`). Valores em **string decimal** (`"amount": "100"`, `"brl_amount": "250.00"`).
 
@@ -64,9 +65,12 @@ assinatura de `luniumpay-webhooks`; o webhook avisa, o `GET` do pagamento manda.
 - `final: false` = em andamento; não pague de novo. Com `error`, leia e informe.
 - Copia e cola de valor fixo paga EXATAMENTE o valor do código.
 
-## Sandbox (limite honesto)
-`GET /carteira-usdt` e `POST /carteira-usdt/quote` respondem com cotação simulada; o depósito
-nasce `waiting` e **não existe crédito simulado**, então `POST /carteira-usdt/payments` devolve
-`saldo_insuficiente`. Prove a carteira com chave de produção e um depósito pequeno, ou use o
-sandbox só para o contrato (campos, erros, UI). Para o caminho cripto → Pix com simulação
-completa, use `luniumpay-crypto-sale`.
+## Sandbox (simulador da carteira)
+Com a chave de teste (`lun_test_`), as mesmas rotas `/carteira-usdt` respondem pelo simulador, com as mesmas
+formas e estados da produção e nada real. O depósito devolve um endereço fictício
+(`SANDBOX-NAO-ENVIE-FUNDOS`: nunca envie fundos) e é creditado sozinho em cerca de 15 s; o Pix pago com esse
+saldo conclui em cerca de 15 s, com E2E de teste e `receipt_url: null`. Os centavos escolhem o cenário:
+depósito `.02` não chega e expira em cerca de 1 min; Pix `.01` passa cerca de 40 s em `revisao`, `.02` falha
+antes do envio e devolve a reserva, `.05` demora cerca de 2 min. Os webhooks `wallet.deposit_credited`,
+`wallet.payment_completed` e `wallet.payment_failed` chegam com `sandbox: true`. Prove o fluxo inteiro aqui
+antes de usar dinheiro real.

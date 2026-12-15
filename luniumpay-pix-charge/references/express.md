@@ -11,7 +11,7 @@ const BASE = 'https://api.luniumpay.com';
 const H = { 'X-API-Key': process.env.LUNIUM_API_KEY, 'Content-Type': 'application/json' };
 const isSandbox = process.env.LUNIUM_API_KEY.startsWith('lun_test_');
 const destino = process.env.LUNIUM_DESTINO || (process.env.LUNIUM_PAYOUT_ADDRESS ? 'cripto' : 'saldo');
-// CPF/CNPJ com dígito verificador: a API não valida o DV; documento errado vira Pix devolvido.
+// CPF/CNPJ com dígito verificador: valide aqui, sem contar com a API; documento que não é o do pagador vira Pix devolvido.
 function documentoValido(doc) {
   const d = String(doc).replace(/\D/g, '');
   if (/^(\d)\1+$/.test(d)) return false;
@@ -25,12 +25,14 @@ const app = express();
 async function lunium(path, init = {}) {
   const r = await fetch(BASE + path, { ...init, headers: { ...H, ...(init.headers || {}) } });
   const b = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(b.detail || b.erro); e.lunium = b; e.status = r.status; throw e; }
+  // e.lunium: `erro` e `acao` sempre; `detail`, `request_id`, `retryable`, `retry_after_s` quando presentes.
+  if (!r.ok) { const e = new Error(b.detail || b.erro); e.lunium = b; e.status = r.status; e.retryAfter = r.headers.get('retry-after'); throw e; }
   return b;
 }
-// Erros da CONTA (chave, verificação do titular, liberação, manutenção): o pagador não resolve; o dono resolve no painel.
+// Erros da CONTA (chave, verificação do titular, liberação da cobrança; em_manutencao/saque_indisponivel = Pix com
+// saldo não liberado para a conta ou indisponível agora): o pagador não resolve; o dono resolve no painel.
 const DA_CONTA = new Set(['chave_ausente', 'chave_incorreta', 'chave_desconhecida', 'nao_autenticado', 'verificacao_titular_pendente',
-  'recebimento_sem_autorizacao', 'em_manutencao', 'custodia_desligada', 'cashin_indisponivel']);
+  'recebimento_sem_autorizacao', 'em_manutencao', 'saque_indisponivel', 'custodia_desligada', 'cashin_indisponivel']);
 function responderErro(res, e) {
   const b = e?.lunium;
   if (!b?.erro) return res.status(502).json({ erro: 'indisponivel', detail: 'Serviço de pagamento fora do ar. Tente de novo em instantes.' });
@@ -38,7 +40,11 @@ function responderErro(res, e) {
     console.error('[lunium] conta não pronta:', b.erro, b.liberacao?.status || '', b.detail, b.request_id);   // para o dono; nunca em loop
     return res.status(503).json({ erro: 'pagamento_indisponivel', detail: 'Pagamento por Pix indisponível no momento. Tente mais tarde.' });
   }
-  return res.status(e.status >= 500 ? 502 : e.status).json({ erro: b.erro, acao: b.acao, detail: b.detail });
+  // retryable: true → o frontend espera retry_after_s (ou Retry-After) e repete a MESMA chamada; false → não repete.
+  const espera = b.retryable === true ? Math.ceil(Number(b.retry_after_s ?? e.retryAfter)) || undefined : undefined;
+  if (espera) res.set('Retry-After', String(espera));
+  return res.status(e.status >= 500 ? 502 : e.status).json({ erro: b.erro, acao: b.acao, detail: b.detail,
+    ...(b.retryable != null ? { retryable: b.retryable } : {}), ...(espera ? { retry_after_s: espera } : {}) });
 }
 
 // Webhook ANTES do express.json(): precisa do corpo cru.
@@ -72,7 +78,12 @@ app.post('/cobrancas', async (req, res) => {
     }) });
     res.json({ cashinId: c.cashin_id, qrImageUrl: c.qr_image_url, qrCopyPaste: c.qr_copypaste, amountCents: c.amount_cents,
                expiresAt: c.expires_at, holdHours: c.hold_hours ?? 0, holdReason: c.hold_reason ?? null });
-  } catch (e) { responderErro(res, e); }
+  } catch (e) {
+    // retryable: true → o frontend repete a MESMA chamada (mesmo pedidoId = mesmo external_id) e a API devolve a
+    // cobrança original, com QR, ou 409 external_id_divergente. A listagem (GET /cashin/charges) traz só o status,
+    // sem QR: não serve para montar o checkout.
+    responderErro(res, e);
+  }
 });
 
 app.get('/cobrancas/:id', async (req, res) => {
@@ -81,7 +92,7 @@ app.get('/cobrancas/:id', async (req, res) => {
     const s = await lunium(`/cashin/${req.params.id}/status`);
     res.json({ status: s.status, settlement: s.settlement_status, proof: s.settlement_proof,
                liberado: s.status === 'paid' && s.settlement_status === 'sent', txUrl: s.settlement_tx_url, e2e: s.e2e,
-               holdHours: s.hold_hours ?? 0, liberarEm: s.liberar_em ?? null, holdReason: s.hold_reason ?? null });   // motivo só se gravado
+               holdHours: s.held_hours ?? 0, liberarEm: s.liberar_em ?? null, holdReason: s.hold_reason ?? null });   // status: held_hours (hold_hours só na criação); motivo só se gravado
   } catch (e) { responderErro(res, e); }
 });
 

@@ -56,11 +56,20 @@ if (!key.startsWith('lun_live_')) {
 if (!FORMATO_CHAVE.test(key) || !key.startsWith('lun_live_'))
   die('go-live só roda com chave de PRODUÇÃO (lun_live_ + 48 hex). Para testar use a chave de teste com doctor.mjs e os smoke.');
 
+// Erro com retryable: true → espera retry_after_s (ou Retry-After; sem prazo, espera crescente limitada) e repete a
+// MESMA chamada, no máximo 3 vezes. retryable: false ou ausente → não repete: mostra erro, acao e detail.
 async function call(path, init = {}) {
-  const r = await fetch(BASE + path, { ...init, headers: { 'Content-Type': 'application/json', 'X-API-Key': key } });
-  const b = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(`${init.method || 'GET'} ${path} → ${r.status} ${b.erro || ''}: ${b.detail || ''}${b.agent_guidance ? ' | ' + b.agent_guidance : ''}`), { status: r.status, body: b });
-  return b;
+  for (let i = 1; ; i++) {
+    const r = await fetch(BASE + path, { ...init, headers: { 'Content-Type': 'application/json', 'X-API-Key': key } });
+    const b = await r.json().catch(() => ({}));
+    if (r.ok) return b;
+    if (b.retryable === true && i < 3) {
+      const espera = Math.min(Number(b.retry_after_s) || Number(r.headers.get('retry-after')) || 2 ** i, 60);
+      log(`… ${init.method || 'GET'} ${path} → ${r.status} ${b.erro || ''} (retryable): nova tentativa em ${espera} s`);
+      await sleep(espera * 1000); continue;
+    }
+    throw Object.assign(new Error(`${init.method || 'GET'} ${path} → ${r.status} ${b.erro || ''} (acao=${b.acao || '-'}): ${b.detail || ''}${b.agent_guidance ? ' | ' + b.agent_guidance : ''}`), { status: r.status, body: b });
+  }
 }
 
 log(`LuniumPay go-live${dry ? ' · DRY RUN' : ''}`);
@@ -77,7 +86,12 @@ const vt = me.verificacao_titular || null;
 const kycPendente = Boolean(vt?.exigida && !vt.api_producao_liberada);
 log(`${kycPendente ? '⛔' : '✅'} verificação de identidade do titular: ${!vt || !vt.exigida ? 'não exigida para esta conta' : vt.api_producao_liberada ? 'aprovada (a chave opera)' : `pendente (${vt.situacao || 'não iniciada'}) → faça o upgrade de conta: ${vt.onde || UPGRADE}`}`);
 log(`${k.cashin_enabled ? '✅' : '⚠️ '} cobranças Pix ${k.cashin_enabled ? 'liberadas' : 'ainda NÃO liberadas: peça no painel (Criar cobrança › Solicitar liberação). Sem isso POST /cashin/charge responde 403 recebimento_sem_autorizacao.'}`);
-log(`${me.payout?.enabled ? '✅' : 'ℹ️ '} Pix com saldo em reais (POST /payouts): ${me.payout?.enabled ? 'ativo' : me.payout?.via === 'manutencao' ? 'em manutenção (503 em_manutencao); saque em cripto e carteira USDT seguem' : 'desligado nesta conta'}`);
+// Pix com saldo: liberado por conta. Quem decide é saque_pix_disponivel em GET /saldo (sem /saldo: payout de /keys/me).
+const sd = await call('/saldo').catch(() => null);
+const pixSaldo = sd ? sd.saque_pix_disponivel === true : me.payout?.enabled === true;
+const situacao = sd?.saque_pix_situacao || me.payout?.via || '-';
+const SITUACAO = { manutencao: 'ainda não liberado para esta conta (503 em_manutencao)', indisponivel: 'indisponível no momento (503 saque_indisponivel)', desligado: 'desligado nesta conta' };
+log(`${pixSaldo ? '✅' : 'ℹ️ '} Pix com saldo em reais (POST /payouts): ${pixSaldo ? `liberado · taxa total ${sd?.saque_fee_total_bps ?? '-'} bps` : `${SITUACAO[situacao] || `não liberado (${situacao})`}; saque em cripto e carteira USDT seguem`}`);
 log(`   venda de cripto por Pix: ${k.cashout_enabled ? 'ativa' : 'desligada'} · conta ${k.name || ''} · nível ${me.nivel_conta?.rotulo || '-'}`);
 if (dry) process.exit(0);
 
@@ -141,5 +155,5 @@ if (k2.webhook_configured) {
 const faltas = [kycPendente && 'upgrade de conta', !k2.cashin_enabled && 'liberação das cobranças Pix', !k2.webhook_configured && 'webhook'].filter(Boolean);
 log(faltas.length
   ? `\nFalta para cobrar em produção: ${faltas.join(', ')}. Painel: ${PAINEL}.`
-  : '\nPronto. Próximo: luniumpay/references/checklist-producao.md → primeira cobrança real pequena (ex. R$ 5,00) paga por você e acompanhada até `sent`.');
+  : '\nPronto. Próximo: luniumpay/references/checklist-producao.md → primeira cobrança real pequena (no mínimo da rota: min_brl_cents da prévia) paga por você e acompanhada até `sent`.');
 log('Acompanhe: GET /webhooks/deliveries · GET /cashin/charges · GET /saldo/extrato · painel. monitor_url (GET /keys/me) é privado.');

@@ -34,14 +34,15 @@ chat. `sandbox_scenario` não existe em produção (as receitas só o enviam com
 node luniumpay/scripts/go-live.mjs --webhook https://<dominio>/api/webhooks/lunium --vercel --deploy   # ou --env .env.lunium.production
 ```
 Faz: lê a `lun_live_` (ambiente → `--env` → colada sem eco), confere em `GET /keys/me` a verificação do titular,
-a liberação das cobranças e o estado do payout, cadastra o webhook (`PATCH /keys/me`, que devolve o
+a liberação das cobranças e o Pix com saldo em reais (`saque_pix_disponivel` em `GET /saldo`), cadastra o webhook (`PATCH /keys/me`, que devolve o
 `webhook_secret`), grava os segredos no host sem imprimir, e prova a entrega com `POST /webhooks/test` lida em
 `GET /webhooks/deliveries` (seu endpoint tem de responder 2xx com assinatura válida). Com a verificação do
 titular pendente, cadastra o webhook mas adia o teste (a API recusaria com `verificacao_titular_pendente`).
 `--dry` mostra só a prontidão.
 
 ## 3. Primeira cobrança real (quem paga é o dono do app)
-Valor pequeno (ex. R$ 5,00), CPF do próprio dono. Acompanhe `GET /cashin/{id}/status` até `status=paid` e
+Valor pequeno, no mínimo da rota (`min_brl_cents` de `POST /cashin/preview`; não use R$ 1,00 como teste
+universal), CPF do próprio dono. Acompanhe `GET /cashin/{id}/status` até `status=paid` e
 `settlement_status=sent`; abra `settlement_tx_url` (cripto) ou veja o crédito em `GET /saldo`. Confira o webhook
 `cashin.settled` em `GET /webhooks/deliveries`. Só então anuncie o checkout aos clientes.
 
@@ -54,13 +55,14 @@ Valor pequeno (ex. R$ 5,00), CPF do próprio dono. Acompanhe `GET /cashin/{id}/s
 - Girar segredos: `PATCH /keys/me {"rotate_webhook_secret": true}` (aparece uma vez) e
   `{"rotate_monitor_token": true}`. A API key gira no painel: "Chaves de API" → gere a nova, troque no host,
   revogue a antiga (vazou? revogue já e avise contato@luniumpay.com).
-- Pix com saldo em reais em manutenção (`payout.via: "manutencao"`): o app esconde essa opção até
-  `payout.enabled` voltar a `true`.
-- Sub fee (se você revende): `partner_fee_bps`, `partner_cashout_fee_bps`, `partner_saque_fee_bps`,
-  `partner_deposito_fee_bps` em `PATCH /keys/me`; saldo em `GET /comissao`.
+- Pix com saldo em reais é liberado por conta: o app só oferece essa opção com `saque_pix_disponivel: true` em
+  `GET /saldo`; com `saque_pix_situacao` `manutencao` ou `indisponivel` (503 sem débito) mostra as alternativas.
+- Sub fee (se você revende): `partner_fee_bps`, `partner_cashout_fee_bps`, `partner_copia_fee_bps` (Pix Copia e
+  Cola e boleto; em 0 vale a da venda), `partner_saque_fee_bps`, `partner_deposito_fee_bps` em `PATCH /keys/me`;
+  saldo em `GET /comissao`.
 
 ## 5. Dados pessoais e linguagem
 Guarde `payer_tax_number` mascarado e o `e2e`/comprovante da operação; não exponha CPF em páginas públicas.
 `payer_email` só com o e-mail que o próprio pagador informou. No app: "Pix com liquidação em USDT"; nada que
-sugira anonimato ou ausência de verificação, nada de "instantâneo", nem o nome de corretoras, bancos ou
-provedores por trás da LuniumPay.
+sugira anonimato ou ausência de verificação, nada de "instantâneo", nem o nome de empresas parceiras, bancos ou
+serviços de terceiros por trás da LuniumPay.

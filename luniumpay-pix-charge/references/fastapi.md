@@ -4,9 +4,11 @@
 `node luniumpay/scripts/chave.mjs`; carregue o `.env` no processo (ex.: `uvicorn --env-file .env lunium_api:app`).
 
 ```python
-import hmac, hashlib, os, re, time, json
+import hmac, hashlib, math, os, re, time, json
 import httpx
 from fastapi import FastAPI, Request, HTTPException
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import JSONResponse
 
 BASE = "https://api.luniumpay.com"
 KEY = os.environ["LUNIUM_API_KEY"]
@@ -16,7 +18,7 @@ H = {"X-API-Key": KEY, "Content-Type": "application/json"}
 DESTINO = os.environ.get("LUNIUM_DESTINO") or ("cripto" if os.environ.get("LUNIUM_PAYOUT_ADDRESS") else "saldo")
 
 def documento_valido(doc: str) -> bool:
-    """CPF (11) ou CNPJ (14) com dígito verificador. A API não valida o DV; documento errado vira Pix devolvido."""
+    """CPF (11) ou CNPJ (14) com dígito verificador. Valide aqui, sem contar com a API; documento que não é o do pagador vira Pix devolvido."""
     d = re.sub(r"\D", "", str(doc))
     if len(set(d)) < 2:
         return False
@@ -32,9 +34,17 @@ def documento_valido(doc: str) -> bool:
 
 app = FastAPI()
 
-# Erros da CONTA (chave, verificação do titular, liberação, manutenção): o pagador não resolve; o dono resolve no painel.
+@app.exception_handler(HTTPException)
+async def erro_no_topo(req: Request, e: HTTPException):
+    # Mesmo corpo das outras receitas (erro, acao, detail, retryable, retry_after_s no topo): o checkout lê b.retryable.
+    if isinstance(e.detail, dict):
+        return JSONResponse(e.detail, status_code=e.status_code, headers=e.headers)
+    return await http_exception_handler(req, e)
+
+# Erros da CONTA (chave, verificação do titular, liberação da cobrança; em_manutencao/saque_indisponivel = Pix com
+# saldo não liberado para a conta ou indisponível agora): o pagador não resolve; o dono resolve no painel.
 DA_CONTA = {"chave_ausente", "chave_incorreta", "chave_desconhecida", "nao_autenticado", "verificacao_titular_pendente",
-            "recebimento_sem_autorizacao", "em_manutencao", "custodia_desligada", "cashin_indisponivel"}
+            "recebimento_sem_autorizacao", "em_manutencao", "saque_indisponivel", "custodia_desligada", "cashin_indisponivel"}
 
 async def lunium(method: str, path: str, body: dict | None = None) -> dict:
     try:
@@ -52,8 +62,21 @@ async def lunium(method: str, path: str, body: dict | None = None) -> dict:
             # para o dono (log do servidor); nunca repita em loop
             print("[lunium] conta não pronta:", erro, (data.get("liberacao") or {}).get("status", ""), data.get("detail"), data.get("request_id"))
             raise HTTPException(503, {"erro": "pagamento_indisponivel", "detail": "Pagamento por Pix indisponível no momento. Tente mais tarde."})
-        raise HTTPException(status_code=r.status_code if r.status_code < 500 else 502,
-                            detail={"erro": erro, "acao": data.get("acao"), "detail": data.get("detail")})
+        # `erro` e `acao` sempre; os outros quando presentes. retryable: true → o frontend espera retry_after_s
+        # (ou Retry-After) e repete a MESMA chamada; false → não repete.
+        detalhe = {"erro": erro, "acao": data.get("acao"), "detail": data.get("detail")}
+        espera = None
+        if data.get("retryable") is not None:
+            detalhe["retryable"] = data["retryable"]
+        if data.get("retryable") is True:
+            try:
+                espera = math.ceil(float(data.get("retry_after_s") or r.headers.get("retry-after") or 0)) or None
+            except ValueError:
+                espera = None
+        if espera:
+            detalhe["retry_after_s"] = espera
+        raise HTTPException(status_code=r.status_code if r.status_code < 500 else 502, detail=detalhe,
+                            headers={"Retry-After": str(espera)} if espera else None)
     return data
 
 @app.post("/cobrancas")
@@ -74,6 +97,9 @@ async def criar(p: dict):
                      "payout_address": os.environ["LUNIUM_PAYOUT_ADDRESS"]})
     if IS_SANDBOX:
         body["sandbox_scenario"] = "success"
+    # retryable: true → o frontend repete a MESMA chamada (mesmo pedido_id = mesmo external_id) e a API devolve a
+    # cobrança original, com QR, ou 409 external_id_divergente. A listagem (GET /cashin/charges) traz só o status,
+    # sem QR: não serve para montar o checkout.
     c = await lunium("POST", "/cashin/charge", body)
     return {"cashin_id": c["cashin_id"], "qr_image_url": c["qr_image_url"],
             "qr_copypaste": c["qr_copypaste"], "amount_cents": c.get("amount_cents"), "expires_at": c["expires_at"],
@@ -88,8 +114,8 @@ async def status(cashin_id: str):
             "proof": s.get("settlement_proof"),
             "liberado": s["status"] == "paid" and s.get("settlement_status") == "sent",
             "tx_url": s.get("settlement_tx_url"), "e2e": s.get("e2e"),
-            # retenção local: horas + data; motivo só quando a API gravou (nunca deduza)
-            "hold_hours": s.get("hold_hours") or 0, "liberar_em": s.get("liberar_em"), "hold_reason": s.get("hold_reason")}
+            # retenção local: horas + data; motivo só quando a API gravou (nunca deduza). No status é held_hours.
+            "hold_hours": s.get("held_hours") or 0, "liberar_em": s.get("liberar_em"), "hold_reason": s.get("hold_reason")}
 
 @app.post("/webhooks/lunium")
 async def webhook(req: Request):

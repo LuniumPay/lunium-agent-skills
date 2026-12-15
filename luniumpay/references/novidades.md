@@ -1,4 +1,41 @@
-# O que mudou (skill 2.2.0 → 3.0.x · API 1.45.2 → 1.55.0 + estado vivo de 27/11/2026)
+# O que mudou (skill 2.2.0 → 3.1.0 · API 1.45.2 → 1.59.0)
+
+## 3.1.0 (15/12/2026) · API 1.59.0 · revisão 2026-12-15.2
+
+O que a API mudou desde a 1.55.0:
+- **1.56.0 (06/12/2026) · Pix com saldo em reais liberado por conta.** `POST /payouts` volta a funcionar na conta
+  com `saque_pix_disponivel: true` em `GET /saldo`; `saque_pix_situacao` (mesmos valores de `payout.via` em
+  `GET /keys/me`) diz o motivo quando não: `manutencao` (ainda não liberado para a conta, 503 `em_manutencao`),
+  `indisponivel` (503 `saque_indisponivel`, tentar em minutos) ou `desligado`. De R$ 6,00 a R$ 6.000,00 por Pix
+  (`pix_rules`), debitado do `disponivel_pix_cents`; taxa `saque_fee_total_bps` (7% na data, com tudo incluído até 3%
+  de comissão do parceiro; desde 15/12/2026, 5% com tudo incluído até 1%; acima, 4% mais a comissão), `fee_cents = ceil(amount_cents × saque_fee_total_bps / 10000)`;
+  `max_debited_cents` opcional (409 `taxa_alterada`); estados `processing` → `sent` · `failed` · `refunded`;
+  `payout.sent` pode vir sem `e2e`; recusas novas `valor_acima_do_teto`, `tax_number_invalido`, `pix_key_bloqueada`,
+  `pix_identico_em_andamento`, `pix_repetido_recente`, `resultado_indeterminado`; o 402 `saldo_insuficiente` traz
+  `saldo.disponivel_pix_cents`, `taxa_cents` e `total_cents`.
+- **1.57.0 (11/12/2026) · Conta nova.** Nos primeiros 30 dias da conta, só Pix acima de R$ 100,00 fica retido, pelo
+  menos 24 h, de qualquer pagador, mesmo CPF/CNPJ já aprovado; campo novo `conta_nova.acima_cents` (sem ele, a
+  regra vale para todo Pix); `instant_available_cents` em `GET /cashin/limits` diz quanto ainda entra na hora.
+- **1.58.0 (15/12/2026) · Quando tentar de novo.** Erros trazem `retryable` e, quando há prazo, `retry_after_s`;
+  o header `Retry-After` vem também nos 5xx repetíveis.
+- **1.59.0 (15/12/2026).** `acao` ganha `conferir` (409 `boleto_ja_pago`/`boleto_em_pagamento` em `POST /cash-outs`:
+  acompanhe a ordem indicada, não crie outra) e `cotar_de_novo` (409 `cotacao_vencida` no aceite: nova cotação e
+  aceite no prazo). `cotar_de_novo`, `criar_conta_no_painel` e `usar_sandbox_ou_painel` vêm com `retryable: false`.
+  No sandbox, a venda de cripto não tem cenário incerto (os cenários dela saem dos centavos do valor) e o
+  `resolve` vale para cobrança, saque do saldo e payout (ids `<tipo>_sbx_<24 hex>`). O exemplo de
+  `refund_address` virou marcador que a API recusa. E2E: "E" + 31 caracteres (32 no total).
+
+O que a skill passou a ensinar:
+- Regra de novas tentativas por `retryable`/`retry_after_s`/`Retry-After`, a tabela completa de `acao` e a
+  conduta para `acao` desconhecida (`references/erros.md`, regra 5 do `SKILL.md`); sem prazo, espera crescente e
+  limitada no lugar do backoff fixo. As receitas leem `retryable` e `retry_after_s` no tipo de erro.
+- Pix com saldo em reais por conta (`luniumpay-custody`); `doctor.mjs` e `go-live.mjs` leem `GET /saldo`.
+- Conta nova com o limiar de R$ 100,00 e `conta_nova.aviso`.
+- `smoke-cashout.mjs` só com ativos e redes de venda de hoje (padrão USDT polygon), cenário pelos centavos.
+- Verificação de E2E: formato `^E[0-9]{20}[A-Za-z0-9]{11}$` e 404 para Pix que a LuniumPay não liquidou.
+- `references/mcp.md` sem contagem fixa de tools (consulte `tools/list`).
+
+## 3.0.x (27/11 a 30/11/2026) · API 1.55.0
 
 **3.0.2:** acompanha a documentação 1.55.0 (revisão 2026-11-30.3). Devolução da venda de cripto: sai em USDT na rede
 Polygon, só para carteira autorizada; a `refund_address` da criação só autoriza a devolução automática quando a venda é na
@@ -28,10 +65,10 @@ Integração feita com a skill 2.x? Confira estes pontos, na ordem.
   `recebimento_sem_autorizacao` com `liberacao {status: nao_solicitado|pendente|recusado, solicitado_em, decidido_em}`.
   Conta nova nasce sem cobrança; o pedido é feito no painel. Consultas, catálogo e sandbox não mudam.
 
-## Manutenção: Pix com saldo em reais (21/11/2026)
-- `POST /payouts` em produção → 503 `em_manutencao` (`acao: esperar`), sem débito; `GET /keys/me` →
-  `payout.via: "manutencao"`. Consultas e comprovantes antigos seguem; sandbox simula. Alternativas: saque em
-  cripto, carteira USDT, venda de cripto.
+## Pix com saldo em reais: a pausa de 21/11/2026 acabou
+- De 21/11 a 06/12/2026, `POST /payouts` de produção respondia 503 `em_manutencao` para todas as contas. Desde
+  06/12/2026 (API 1.56.0) o Pix com saldo é liberado por conta: leia `saque_pix_disponivel` e
+  `saque_pix_situacao` em `GET /saldo` antes de oferecer (bloco 3.1.0 acima).
 
 ## Campos novos (aditivos)
 - `payer_email` opcional em `POST /cashin/charge` (1.51.0): identifica o pagador no QR; sem ele vai o da conta.

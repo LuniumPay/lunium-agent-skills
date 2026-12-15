@@ -3,8 +3,8 @@ name: luniumpay-pix-charge
 description: "Receber Pix de um pagador brasileiro e liquidar em USDT/USDC na carteira do dono (ou em saldo em reais) com a LuniumPay. Use quando o usuário quiser \"receber Pix em USDT\", cobrar em reais com entrega em cripto, gerar QR Pix por API, montar checkout Pix → stablecoin em Next.js, Express, FastAPI ou Supabase, ou tratar retenção (hold_reason), recebimento_sem_autorizacao e limite_do_pagador. Receitas por stack, componente de checkout e script de teste no sandbox. EN: Accept a Pix payment from a Brazilian customer and settle USDT/USDC to the owner wallet (or BRL balance) with LuniumPay: Pix QR by API, Pix → stablecoin checkout in Next.js, Express, FastAPI or Supabase, holds and account-readiness errors. Stack recipes and sandbox smoke script included."
 license: MIT
 metadata:
-  version: "3.0.2"
-  api: "1.55.0"
+  version: "3.1.0"
+  api: "1.59.0"
 ---
 
 # Cash-in: Pix entra, USDT sai
@@ -67,12 +67,15 @@ Produção: chave `lun_live_` da conta real, com o upgrade de conta feito e as c
 | `settlement_status` | pending, sending, entregando, sent, incerto, failed | A entrega/crédito |
 | `settlement_proof` | none, broadcast, confirmed, reported, simulated | Evidência da entrega |
 
-- Libere o pedido quando `status=paid` **e** `settlement_status=sent` (ou, para
-  saldo, quando o crédito aparecer em `GET /saldo`). Para rastro on-chain use
-  `settlement_tx_hash` / `settlement_tx_url` e `settlement_proof=confirmed`.
-- Retenção local (`hold_hours > 0`, `liberar_em`): não é falha, não peça outro Pix. Diga "EM RETENÇÃO",
+- Libere o pedido quando `status=paid` **e** `settlement_status=sent` (ou no webhook
+  `cashin.settled`), também no destino saldo: `paid` sozinho não comprova o crédito. Para rastro
+  on-chain use `settlement_tx_hash` / `settlement_tx_url` e `settlement_proof=confirmed`.
+- Retenção local: na criação, `hold_hours > 0`; no status e nos webhooks, `held_hours > 0` / `held: true`, com
+  `liberar_em` (o status não traz `hold_hours`). Não é falha, não peça outro Pix. Diga "EM RETENÇÃO",
   as horas e a data em horário de Brasília; o motivo só com `hold_reason` (`new_payer` = CPF/CNPJ novo,
-  `new_account` = conta nova). Sem `hold_reason`, não deduza. `held: true`/`delayed` é retenção do provedor.
+  `new_account` = conta nova: nos primeiros 30 dias da conta, Pix acima de R$ 100,00 fica retido pelo menos
+  24 h, mesmo de CPF/CNPJ já aprovado; veja `conta_nova` em `GET /keys/me`). Sem `hold_reason`, não deduza.
+  `delayed` (com `delay_until`) é retenção na confirmação do Pix.
 - `settlement_status=incerto`: estado de conciliação. Mostre e aguarde; nunca
   repita a cobrança nem anuncie entrega.
 - `e2e` é o identificador do Banco Central: qualquer um prova o Pix em
@@ -80,9 +83,9 @@ Produção: chave `lun_live_` da conta real, com o upgrade de conta feito e as c
 
 ## Armadilhas
 
-- A API **não valida o dígito verificador** de `payer_tax_number`: CPF digitado errado gera QR
-  normalmente e o Pix volta como `refunded` (`refund_reason=PAYER_MISMATCH`). Valide no app
-  antes de chamar (`documentoValido` nas receitas). Formato errado → `documento_invalido`.
+- **Valide o dígito verificador** de `payer_tax_number` no app antes de chamar (`documentoValido` nas
+  receitas): não conte com a API para isso. Documento recusado → 400 `payer_tax_number_invalido`; CPF/CNPJ
+  que não é o de quem paga faz o Pix voltar como `refunded` (`refund_reason=PAYER_MISMATCH`).
 - `payer_name` é opcional (só informativo). `delivery_mode` (`full`|`split`) não se aplica
   às redes do catálogo atual: omita.
 - Pagador estreante tem teto baixo: `erro=limite_do_pagador` → ofereça valor
@@ -92,7 +95,11 @@ Produção: chave `lun_live_` da conta real, com o upgrade de conta feito e as c
   culpa do pagador: as receitas mostram "Pagamento por Pix indisponível" ao pagador e registram o motivo
   para o dono, sem repetir em laço.
 - `external_id` reaproveitado com corpo diferente → `external_id_divergente`.
-  Crie um id novo para uma intenção nova.
+  Crie um id novo para uma intenção nova. Erro com `retryable: true` na criação: espere
+  `retry_after_s` e repita a MESMA chamada (mesmo corpo e mesmo `external_id`): a API devolve a cobrança
+  original, com QR, ou `external_id_divergente`. `GET /cashin/charges?external_id=` mostra só o status (sem
+  QR): serve para conferir, não para montar o checkout. `retryable: false` → não repita
+  (`luniumpay/references/erros.md`).
 - Taxa fixa por Pix e percentual vêm da conta (`GET /keys/me`, prévia). Não os
   grave no código.
 - Sandbox: `qr_copypaste` vem como `SANDBOX:NAO_PAGAVEL:...`; pague só com

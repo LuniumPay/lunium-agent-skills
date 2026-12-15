@@ -9,36 +9,44 @@
 | `settlement_proof` | `none` · `broadcast` · `confirmed` · `reported` · `simulated` | evidência da entrega |
 
 - **Liberar produto (destino cripto):** `paid` **e** `sent`. Para rastro: `settlement_tx_hash`, `settlement_tx_url`, `proof=confirmed`.
-- **Liberar produto (destino saldo):** `paid` e `sent`; o crédito aparece em `GET /saldo` (`disponivel_cents`). Pode haver carência: `bloqueado_cents`, `proximas_liberacoes[]` (`valor_cents`, `disponivel_em`), `em_carencia`, `carencia_ate`; webhooks `saldo.congelado` → `saldo.liberado`. A cobrança em si pode mostrar `held: false` e mesmo assim o crédito ficar em carência: leia o saldo.
+- **Liberar produto (destino saldo):** `paid` e `sent`; o crédito aparece em `GET /saldo` (`disponivel_cents`). Pode haver carência: `bloqueado_cents`, `proximas_liberacoes[]` (`valor_cents`, `disponivel_em`), `carencia_ate`; webhooks `saldo.congelado` → `saldo.liberado`. A cobrança em si pode mostrar `held: false` e mesmo assim o crédito ficar em carência: leia o saldo.
 - **Retenção** (não é falha; não peça outro Pix, não recrie a cobrança). Duas origens, campos diferentes:
-  - local (decidida na criação do QR): `hold_hours > 0` e `liberar_em`, com o motivo em `hold_reason` quando
-    gravado — `new_payer` (CPF/CNPJ novo: ainda não cumpriu a retenção inicial) ou `new_account` (regra dos
-    primeiros dias da conta). Sem `hold_reason`, mostre só horas e data: **nunca deduza o motivo**.
-  - do provedor: `held: true` / `held_hours` / `delay_until` (ou `status: delayed`).
+  - local (decidida na criação do QR): `hold_hours > 0` na criação; no status e nos webhooks, `held_hours > 0` /
+    `held: true`; com `liberar_em` e o motivo em `hold_reason` quando
+    gravado — `new_payer` (CPF/CNPJ novo: ainda não cumpriu a retenção inicial) ou `new_account` (conta nova:
+    nos primeiros 30 dias da conta, todo Pix acima de R$ 100,00 fica retido pelo menos 24 h, de qualquer
+    pagador, mesmo CPF/CNPJ já aprovado; números em `conta_nova` de `GET /keys/me`). Quando as duas regras
+    seguram, vale a maior. Sem `hold_reason`, mostre só horas e data: **nunca deduza o motivo**.
+  - na confirmação do Pix: `delay_until` (ou `status: delayed`).
   - Como dizer ao pagador: "Pix recebido · EM RETENÇÃO · liberação em {liberar_em no horário de Brasília}";
     com `new_payer`, acrescente "CPF/CNPJ novo no sistema: todo CPF/CNPJ novo passa por uma retenção inicial."
     Nunca mostre "liquidando" ou "entregando" para cobrança retida.
-- `delayed`: provedor demorando. Espere; o estado final chega por webhook/status.
+- `delayed`: confirmação do Pix demorando. Espere; o estado final chega por webhook/status.
 - `under_review`: análise de risco. Espere. Não repita.
 - `incerto`: conciliação em curso. Mostre o estado e aguarde; nunca anuncie entrega nem recrie a cobrança.
 - `refunded`: Pix devolvido ao pagador (`refund_reason`, `refund_reason_detail`). Comunique; não há entrega.
 - `expired`: ninguém pagou até `expires_at`. Nova intenção = novo `external_id`.
 - `broadcast` ≠ falha: tx informada sem confirmação registrada. Ausência de confirmação não prova nada.
-- `trilho` (`casa`, `corretora`, `saldo`, `liquid`) é informativo, não é promessa de prazo.
+- `trilho` é informativo, não é promessa de prazo nem campo para decidir.
 - `e2e`: identificador do Banco Central. Prova pública em `GET /v1/verificar/{e2e}`.
 
 ## Cash-out (`GET /cash-outs/{id}` → `state`)
 `QUOTE_CREATED → AWAITING_DEPOSIT → DEPOSIT_DETECTED → DEPOSIT_CONFIRMED → SELLING → SOLD → FORWARDING → PAYING_OUT → COMPLETED`
 - Só `COMPLETED` conclui. `pix_e2e`, `receipt_url`, `receipt_pdf_url`, `verify_url` aparecem aí (o comprovante pode vir depois: `cashout.receipt_ready`).
 - `DELAYED`, `PROCESSING`, `PAYING_OUT`, `MANUAL_REVIEW`: em andamento. **Nenhum autoriza novo depósito.**
-- `AWAITING_REFUND_ADDRESS` (`refund_address_required: true`, `refund_network`, `refund_asset`): peça ao cliente a carteira dele nessa rede e envie `POST /cash-outs/{id}/refund-address {"refund_address"}`. A devolução sai em USDT na Polygon; a carteira da criação só vale para a devolução automática em venda na Polygon. `deposit_from` é informativo; nunca "devolver para a origem".
+- `AWAITING_REFUND_ADDRESS` (`refund_address_required: true`, `refund_network`, `refund_asset`): peça ao cliente a carteira Polygon dele (do próprio cliente) e envie `POST /cash-outs/{id}/refund-address {"refund_address"}`. A devolução sai em USDT na Polygon, só para carteira autorizada; a carteira da criação só vale para a devolução automática em venda na Polygon e a carteira gravada não troca. `deposit_from` é informativo; nunca "devolver para a origem".
 - `REFUNDING_CRYPTO` / `REFUNDING` → `REFUNDED` (`refund_tx_hash`, ativo e valor reais da devolução). `provider_return_txid` não é devolução ao cliente.
 - `EXPIRED` (cotação venceu sem depósito) · `FAILED`.
 
 ## Payout Pix com saldo (`GET /payouts/{id}` → `status`)
-`pending` → `sent` (concluído, `e2e`, `verify_url`) · `failed` (`error`) · `refunded`. Débito acontece ANTES do envio (valor + taxa).
-Desde 21/11/2026 o `POST /payouts` está em manutenção em produção: confira `payout.enabled` e `payout.via` em `/keys/me`
-(`"manutencao"` → criação responde 503 `em_manutencao`, nada debitado). Consultas e comprovantes de payouts antigos seguem; o sandbox continua simulando.
+`processing` → `sent` (envio confirmado) · `failed` (o Pix não foi concluído; valor e taxa voltam ao saldo) · `refunded`
+(o banco de quem recebeu devolveu depois de pago; conferida a devolução, valor e taxa voltam ao saldo). Débito acontece
+ANTES do envio (valor + taxa, do `disponivel_pix_cents`). `processing` não é pagamento concluído: não repita o saque.
+Os campos de prova (`e2e`, `paid_at`, `receiver_name`, `receiver_tax_number`, `verify_url`) podem vir `null` até a
+confirmação; o `payout.sent` pode chegar sem `e2e` (ele entra depois em `GET /payouts/{id}`). A criação não gera webhook.
+O Pix com saldo é liberado por conta: antes de criar, `saque_pix_disponivel: true` em `GET /saldo`; senão
+`saque_pix_situacao` diz o motivo (`manutencao` → 503 `em_manutencao`; `indisponivel` → 503 `saque_indisponivel`;
+nada criado nem debitado). Consultas e comprovantes de payouts anteriores seguem; o sandbox simula com a regra de produção.
 
 ## Saque do saldo em cripto (`POST /saldo/sacar-cripto` → `settlement_status`)
 Mesmo eixo do cash-in: `sending` → `sent` · `incerto` · `failed`. `debited_cents` = valor + taxa. Sem teto comercial por valor; respeita saldo livre, mínimos da rota e carência.

@@ -27,7 +27,8 @@ gere outra no mesmo menu e revogue a antiga lá.
 | 403 `producao_somente_no_painel` | `POST /keys` | "A chave de produção nasce no painel, depois do upgrade de conta." | idem |
 | 403 `verificacao_titular_pendente` (`acao: parar`) | escrita com `lun_live_` de conta nova sem verificação aprovada | "Falta o upgrade de conta (verificação de identidade do titular): {`painel` da resposta}." | repetir em laço; trocar para outra chave de produção |
 | 403 `recebimento_sem_autorizacao` | `POST /cashin/charge`, `POST /cashin/preview`, `GET /cashin/limits` sem liberação | conforme `liberacao.status`: `nao_solicitado` → "peça em Criar cobrança › Solicitar liberação"; `pendente` → "pedido em análise desde {`solicitado_em`}"; `recusado` → "fale com o suporte" | pedir de novo em laço; prometer prazo |
-| 503 `em_manutencao` (`acao: esperar`) | `POST /payouts` (Pix com saldo em reais) | "O Pix com saldo em reais está em manutenção. Dá para sacar em cripto ou pagar o Pix pela carteira USDT." | repetir a criação; o replay idempotente só devolve a operação original |
+| 503 `em_manutencao` (`acao: esperar`) | `POST /payouts` em conta cujo Pix com saldo em reais ainda não foi liberado (`saque_pix_situacao: "manutencao"` em `GET /saldo`) | "O Pix com saldo em reais ainda não está liberado para esta conta. Dá para sacar em cripto ou pagar o Pix pela carteira USDT." Nada foi criado nem debitado | repetir a criação em laço; o replay idempotente só devolve a operação original |
+| 503 `saque_indisponivel` (`acao: esperar`) | `POST /payouts` com o Pix com saldo da conta indisponível no momento (`saque_pix_situacao: "indisponivel"`) | "O Pix com saldo está indisponível agora; tente de novo em alguns minutos." Nada foi criado nem debitado | repetir em laço; tente no prazo da resposta (`retry_after_s`) |
 | 403 `pagador_bloqueado` (`acao: parar`) | CPF/CNPJ do pagador bloqueado nesta conta ou na Lunium | "Este CPF/CNPJ não pode pagar por aqui. O desbloqueio é pedido ao suporte por e-mail." | trocar o documento para fazer o QR sair |
 | 400 `email_nao_aceito` | criar conta/usuário novo com e-mail de privacidade, apelido ou temporário | "Use um e-mail comum (o mesmo do Google funciona)." | contas que já existem não são afetadas |
 
@@ -37,5 +38,5 @@ funcionando durante as recusas acima, para o integrador ver o motivo e configura
 ## O que nunca dizer
 
 - Que a verificação do titular é opcional ou tem atalho, ou que a liberação é garantida ou tem prazo.
-- O nome de qualquer fornecedor por trás da LuniumPay (verificação de identidade, liquidação, corretora).
+- O nome de qualquer empresa parceira ou serviço de terceiros por trás da LuniumPay (verificação de identidade, liquidação, conversão).
 - Que dá para "pular" a fila criando outra conta: uma pessoa, uma conta; a segunda é bloqueada.

@@ -10,9 +10,13 @@ from the partner dashboard (Google sign-in); production requires the account upg
 Funciona em Claude Code, Cursor, Codex, Gemini CLI, Windsurf, Antigravity e em
 qualquer agente que leia o padrão [Agent Skills](https://agentskills.io).
 
-> **3.0.0 (27/11/2026)**: a API não cria mais chave (`POST /keys` e `/keys/sandbox` respondem 403). As
-> chaves nascem no painel, `chave.mjs` guarda sem eco, `go-live.mjs` confere o upgrade de conta e a liberação
-> das cobranças. Veja [`luniumpay/references/novidades.md`](luniumpay/references/novidades.md).
+> **3.1.0 (15/12/2026)** · API 1.59.0: novas tentativas guiadas por `retryable` e `retry_after_s` (e a tabela
+> completa de `acao`, com `conferir` e `cotar_de_novo`); Pix com saldo em reais liberado por conta
+> (`saque_pix_disponivel` em `GET /saldo`, mínimo R$ 6,00, taxa `saque_fee_total_bps`); conta nova retém só Pix
+> acima de R$ 100,00 nos primeiros 30 dias; venda de cripto no sandbox com cenários pelos centavos; receitas,
+> `doctor.mjs` e `go-live.mjs` atualizados. Desde a 3.0.0 (27/11/2026) as chaves nascem no painel. Veja
+> [`luniumpay/references/novidades.md`](luniumpay/references/novidades.md) e as
+> [notas da versão](https://github.com/LuniumPay/lunium-agent-skills/releases/latest).
 
 ## Instalar / Install
 
@@ -27,7 +31,7 @@ Claude Code, pelo marketplace de plugins (recebe atualizações):
 /plugin install luniumpay@lunium-agent-skills
 ```
 
-Já instalou a 2.x? `npx skills add LuniumPay/lunium-agent-skills` de novo, ou `/plugin marketplace update lunium-agent-skills`.
+Já instalou uma versão anterior? `npx skills add LuniumPay/lunium-agent-skills` de novo, ou `/plugin marketplace update lunium-agent-skills`.
 Manual: copie as pastas para o diretório de skills do agente
 (`.claude/skills/`, `.cursor/skills/`, `.codex/skills/`, `.agents/skills/`).
 
@@ -48,7 +52,7 @@ node luniumpay/scripts/chave.mjs          # cole a chave: nada aparece na tela; 
 |---|---|---|
 | `luniumpay` | **Comece aqui.** Chave pelo painel, prontidão da conta, árvore de decisão, roteiro de 7 passos, 13 regras, o que o sandbox simula | `references/` conta e liberação, estados, erros por grupo, checklist, FAQ do dono, prompts, MCP, produção, novidades · `scripts/chave.mjs`, `init.mjs`, `doctor.mjs`, `go-live.mjs` |
 | `luniumpay-pix-charge` | Receber Pix → USDT/USDC na carteira (ou saldo) | receitas Next.js, Express, FastAPI, Supabase Edge, checkout React com retenção explicada · `scripts/smoke.mjs` |
-| `luniumpay-custody` | Saldo em reais sem carteira fixa, subcontas, retenção/carência, saque em cripto | `scripts/smoke-custody.mjs` (inclui carência) |
+| `luniumpay-custody` | Saldo em reais sem carteira fixa, subcontas, retenção/carência, saque em cripto, Pix com o saldo (quando liberado para a conta) | `scripts/smoke-custody.mjs` (inclui carência) |
 | `luniumpay-webhooks` | Receber eventos assinados com segurança | verificador oficial + teste |
 | `luniumpay-crypto-sale` | Pagar Pix com cripto (cash-out): catálogo, prévia, ordem, aceite, devolução | `scripts/smoke-cashout.mjs` |
 | `luniumpay-usdt-wallet` | Saldo em USDT e Pix pago com ele (chave ou copia e cola) | webhooks `wallet.*` |
@@ -72,7 +76,7 @@ node luniumpay-pix-charge/scripts/smoke.mjs cripto success
 node luniumpay-pix-charge/scripts/smoke.mjs cripto failed
 node luniumpay-custody/scripts/smoke-custody.mjs
 node luniumpay-crypto-sale/scripts/smoke-cashout.mjs USDT polygon
-node luniumpay-crypto-sale/scripts/smoke-cashout.mjs DEPIX liquid settlement_uncertain
+node luniumpay-crypto-sale/scripts/smoke-cashout.mjs USDT polygon .02     # cenário pelos centavos: .02 = falha
 node luniumpay-webhooks/scripts/verify-webhook.test.mjs
 ```
 
@@ -99,9 +103,10 @@ SKILL.md são curtos de propósito. O contrato vivo manda:
 [openapi.json](https://docs.luniumpay.com/openapi.json) · [llms.txt](https://docs.luniumpay.com/llms.txt) ·
 [integration.json](https://docs.luniumpay.com/integration.json) · [sandbox](https://docs.luniumpay.com/sandbox) ·
 MCP `https://api.luniumpay.com/mcp`. Quando um texto divergir da resposta da API, vale a resposta
-(`erro`, `acao`, `agent_guidance`). Skills **3.0.2** · revisão 2026-11-30 · API 1.55.0.
+(`erro`, `acao`, `retryable`, `agent_guidance`). Skills **3.1.0** · revisão 2026-12-15.2 · API 1.59.0.
 
-Suporte: contato@luniumpay.com · https://wa.me/27722944340 · [Lunium Partners (Telegram)](https://t.me/+FerOZMRRP_g5MDk5)
+Suporte: contato@luniumpay.com · https://wa.me/5511920761678 · Telegram [@luniumpay](https://t.me/luniumpay) e
+[@luniumb2c](https://t.me/luniumb2c) · [Lunium Partners (Telegram)](https://t.me/+FerOZMRRP_g5MDk5)
 
 ## Licença
 MIT.

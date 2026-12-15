@@ -26,7 +26,7 @@ const BASE = 'https://api.luniumpay.com';
 const KEY = Deno.env.get('LUNIUM_API_KEY')!;
 const H = { 'X-API-Key': KEY, 'Content-Type': 'application/json' };
 const destino = Deno.env.get('LUNIUM_DESTINO') ?? (Deno.env.get('LUNIUM_PAYOUT_ADDRESS') ? 'cripto' : 'saldo');
-// CPF/CNPJ com dígito verificador: a API não valida o DV; documento errado vira Pix devolvido.
+// CPF/CNPJ com dígito verificador: valide aqui, sem contar com a API; documento que não é o do pagador vira Pix devolvido.
 function documentoValido(doc: string): boolean {
   const d = String(doc).replace(/\D/g, '');
   if (/^(\d)\1+$/.test(d)) return false;
@@ -52,13 +52,20 @@ Deno.serve(async (req) => {
   }) });
   const c = await r.json().catch(() => ({}));
   if (!r.ok) {
-    // Erros da CONTA (verificação do titular, liberação, chave): o pagador não resolve; o dono vê no log e resolve no painel.
-    const daConta = ['chave_ausente', 'chave_incorreta', 'chave_desconhecida', 'nao_autenticado', 'verificacao_titular_pendente', 'recebimento_sem_autorizacao', 'em_manutencao', 'custodia_desligada', 'cashin_indisponivel'];
+    // Erros da CONTA (verificação do titular, liberação da cobrança, chave; em_manutencao/saque_indisponivel = Pix com saldo
+    // não liberado para a conta ou indisponível agora): o pagador não resolve; o dono vê no log e resolve no painel.
+    const daConta = ['chave_ausente', 'chave_incorreta', 'chave_desconhecida', 'nao_autenticado', 'verificacao_titular_pendente', 'recebimento_sem_autorizacao', 'em_manutencao', 'saque_indisponivel', 'custodia_desligada', 'cashin_indisponivel'];
     if (daConta.includes(c.erro)) {
       console.error('[lunium] conta não pronta:', c.erro, c.liberacao?.status ?? '', c.detail, c.request_id);
       return Response.json({ erro: 'pagamento_indisponivel', detail: 'Pagamento por Pix indisponível no momento. Tente mais tarde.' }, { status: 503 });
     }
-    return Response.json({ erro: c.erro ?? 'indisponivel', acao: c.acao, detail: c.detail }, { status: r.status >= 500 ? 502 : r.status });
+    // `erro` e `acao` sempre; os outros quando presentes. retryable: true → o frontend espera retry_after_s e repete a
+    // MESMA chamada (mesmo pedidoId = mesmo external_id): a API devolve a cobrança original, com QR, ou 409
+    // external_id_divergente. A listagem (GET /cashin/charges) traz só o status, sem QR: não serve para montar o checkout.
+    const espera = c.retryable === true ? Math.ceil(Number(c.retry_after_s ?? r.headers.get('retry-after'))) || undefined : undefined;
+    return Response.json({ erro: c.erro ?? 'indisponivel', acao: c.acao, detail: c.detail,
+      ...(c.retryable != null ? { retryable: c.retryable } : {}), ...(espera ? { retry_after_s: espera } : {}) },
+      { status: r.status >= 500 ? 502 : r.status, ...(espera ? { headers: { 'Retry-After': String(espera) } } : {}) });
   }
   await db.from('pedidos').update({ cashin_id: c.cashin_id, hold_hours: c.hold_hours ?? 0, hold_reason: c.hold_reason ?? null }).eq('id', pedidoId);
   return Response.json({ cashinId: c.cashin_id, qrImageUrl: c.qr_image_url, qrCopyPaste: c.qr_copypaste, amountCents: c.amount_cents, expiresAt: c.expires_at, holdHours: c.hold_hours ?? 0, holdReason: c.hold_reason ?? null });

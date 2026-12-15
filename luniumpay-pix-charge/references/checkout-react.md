@@ -16,7 +16,7 @@ const brasilia = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZo
 // Motivo só quando a API gravou um (hold_reason). Sem ele, horas e data bastam: nunca deduza.
 const MOTIVO: Record<string, string> = {
   new_payer: 'CPF/CNPJ novo no sistema. Todo CPF/CNPJ novo passa por uma retenção inicial.',
-  new_account: 'Esta conta é nova e, nos primeiros dias, os recebimentos passam por uma retenção.',
+  new_account: 'Conta nova na LuniumPay: nos primeiros 30 dias da conta, todo Pix recebido acima de R$ 100,00 fica retido por pelo menos 24 horas.',
 };
 const MENSAGEM: Record<string, string> = {
   pending: 'Aguardando pagamento. Abra o app do seu banco e pague o Pix.',
@@ -42,7 +42,12 @@ export function CheckoutPix({ cobranca }: { cobranca: Cobranca }) {
     let parar = false;
     const poll = async () => {
       const r = await fetch(`/api/cobranca/${cobranca.cashinId}`, { cache: 'no-store' });
-      if (!r.ok) { if (!parar) setTimeout(poll, 15000); return; }   // falha momentânea: espaça, não martela
+      if (!r.ok) {
+        // retryable: false → para; true → espera retry_after_s; sem o campo → falha momentânea: espaça, não martela
+        const b = await r.json().catch(() => ({}));
+        if (!parar && b.retryable !== false) setTimeout(poll, Number(b.retry_after_s) > 0 ? Number(b.retry_after_s) * 1000 : 15000);
+        return;
+      }
       const s: Status = await r.json(); if (parar) return; setSt(s);
       if (s.liberado || ['expired', 'refunded', 'failed'].includes(s.status)) return;
       setTimeout(poll, 5000);
@@ -107,7 +112,7 @@ import { useState, type FormEvent } from 'react';
 import { CheckoutPix, type Cobranca } from '@/components/CheckoutPix';
 
 export default function PagarPage() {
-  const [valor, setValor] = useState('5,00');
+  const [valor, setValor] = useState('');   // sem valor fixo: o mínimo depende da rota (min_brl_cents da prévia)
   const [doc, setDoc] = useState('');
   const [email, setEmail] = useState('');
   const [cobranca, setCobranca] = useState<Cobranca | null>(null);
@@ -118,10 +123,15 @@ export default function PagarPage() {
     e.preventDefault(); setErro(null); setCarregando(true);
     const amountCents = Math.round(Number(valor.replace(/\./g, '').replace(',', '.')) * 100);
     const pedidoId = `web-${Date.now()}`;   // no seu app: id do pedido já gravado no banco (idempotência)
-    const r = await fetch('/api/cobranca', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pedidoId, amountCents, payerTaxNumber: doc, ...(email ? { payerEmail: email } : {}) }) });
-    const b = await r.json().catch(() => ({})); setCarregando(false);
-    if (!r.ok) { setErro(b.detail || 'Não foi possível gerar o Pix.'); return; }   // erros da conta chegam já como "indisponível"
-    setCobranca(b);
+    const corpo = JSON.stringify({ pedidoId, amountCents, payerTaxNumber: doc, ...(email ? { payerEmail: email } : {}) });
+    for (let tentativa = 1; ; tentativa++) {
+      const r = await fetch('/api/cobranca', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: corpo });
+      const b = await r.json().catch(() => ({}));
+      if (r.ok) { setCarregando(false); setCobranca(b); return; }
+      // retryable: true → espera retry_after_s e repete a MESMA chamada (mesmo pedidoId = mesmo external_id); false ou ausente → para.
+      if (b.retryable === true && tentativa < 3) { await new Promise(ok => setTimeout(ok, Math.min(Number(b.retry_after_s) || 2 ** tentativa, 60) * 1000)); continue; }
+      setCarregando(false); setErro(b.detail || 'Não foi possível gerar o Pix.'); return;   // erros da conta chegam já como "indisponível"
+    }
   }
 
   return (

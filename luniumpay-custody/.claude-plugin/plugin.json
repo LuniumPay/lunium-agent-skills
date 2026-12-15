@@ -1,7 +1,7 @@
 {
   "name": "luniumpay-custody",
-  "version": "3.0.2",
-  "description": "Saldo em reais sem carteira fixa: subcontas por cliente, retenção e carência, saque em cripto, transferências; Pix com saldo (em manutenção na produção).",
+  "version": "3.1.0",
+  "description": "Saldo em reais sem carteira fixa: subcontas por cliente, retenção e carência, saque em cripto, transferências; Pix com saldo (liberado por conta: saque_pix_disponivel).",
   "author": {
     "name": "LuniumPay",
     "email": "contato@luniumpay.com",

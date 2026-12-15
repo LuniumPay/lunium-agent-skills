@@ -40,10 +40,17 @@ if (live && vt) {
 }
 ok(k.cashin_enabled, `cobranças Pix (receber) ${k.cashin_enabled ? 'liberadas' : 'NÃO liberadas: POST /cashin/charge responde 403 recebimento_sem_autorizacao; peça no painel (Criar cobrança › Solicitar liberação)'}`);
 if (!k.cashin_enabled) faltas.push('liberação das cobranças Pix');
+// Pix com saldo: liberado por conta. Quem decide é saque_pix_disponivel em GET /saldo (sem /saldo: payout de /keys/me).
+const saldo = await get('/saldo');
 const po = me.body.payout || {};
-ok(po.enabled, `Pix com saldo em reais (POST /payouts) ${po.enabled ? 'ativo' : po.via === 'manutencao' ? 'EM MANUTENÇÃO: 503 em_manutencao (use saque em cripto, carteira USDT ou venda de cripto)' : 'desligado nesta conta'}`);
+const pixSaldo = saldo.ok ? saldo.body.saque_pix_disponivel === true : po.enabled === true;
+const situacao = (saldo.ok ? saldo.body.saque_pix_situacao : null) || po.via || '-';
+const SITUACAO = { manutencao: 'ainda não liberado para esta conta (503 em_manutencao)', indisponivel: 'indisponível no momento (503 saque_indisponivel; tente em minutos)', desligado: 'desligado nesta conta' };
+ok(pixSaldo, `Pix com saldo em reais (POST /payouts) ${pixSaldo
+  ? `liberado (${situacao}) · taxa total ${saldo.body?.saque_fee_total_bps ?? '-'} bps · mínimo ${saldo.body?.pix_rules?.min_amount_cents ?? '-'} c`
+  : `${SITUACAO[situacao] || `não liberado (${situacao})`}: enquanto isso, saque em cripto, carteira USDT ou venda de cripto`}`);
 ok(k.cashout_enabled, `venda de cripto por Pix (cash-out) ${k.cashout_enabled ? 'ativa' : 'desligada'}`);
-if (me.body.conta_nova) console.log(`ℹ️  conta nova: ${me.body.conta_nova.explicacao || me.body.conta_nova.mensagem || JSON.stringify(me.body.conta_nova).slice(0, 200)}`);
+if (me.body.conta_nova) console.log(`ℹ️  conta nova: ${me.body.conta_nova.aviso || JSON.stringify(me.body.conta_nova).slice(0, 200)}`);
 ok(!!k.email, k.email ? `e-mail cadastrado (${k.email.replace(/(.).+(@.+)/, '$1***$2')})` : 'sem e-mail na chave: cadastre com PATCH /keys/me para avisos e recuperação');
 ok(k.webhook_configured, k.webhook_configured ? 'webhook configurado' : 'webhook NÃO configurado: PATCH /keys/me {"webhook_url": "https://…"} e guarde o webhook_secret (go-live.mjs faz)');
 if (!k.webhook_configured) faltas.push('webhook');
@@ -57,8 +64,7 @@ if (cat.ok) {
   const usd = rotas.filter(r => /^usd[tc]$/i.test(r.asset)).map(r => `${r.asset}/${r.network}`);
   ok(rotas.length > 0, `${rotas.length} rotas entregáveis agora · stablecoins: ${[...new Set(usd)].join(', ') || 'nenhuma'}${cat.body.stale ? ' · ⚠️ catálogo em cache (stale)' : ''}`);
 } else ok(false, `catálogo indisponível (${cat.status} ${cat.body.erro || ''})`);
-const saldo = await get('/saldo');
-if (saldo.ok) ok(true, `saldo da casa: disponível ${saldo.body.disponivel_cents} c · bloqueado ${saldo.body.bloqueado_cents} c · carência ${saldo.body.carencia_horas ?? '-'} h`);
+if (saldo.ok) ok(true, `saldo da casa: disponível ${saldo.body.disponivel_cents} c · para Pix ${saldo.body.disponivel_pix_cents ?? '-'} c · bloqueado ${saldo.body.bloqueado_cents} c · carência ${saldo.body.carencia_horas ?? '-'} h`);
 const wh = await get('/webhooks/deliveries?limit=5');
 if (wh.ok) ok((wh.body.failed_count || 0) === 0, `webhooks: ${wh.body.deliveries?.length || 0} entregas recentes · ${wh.body.failed_count || 0} falhas`);
 if (me.body.monitor_url) console.log('🔒 monitor_url presente em /keys/me: privado, nunca exponha a clientes.');

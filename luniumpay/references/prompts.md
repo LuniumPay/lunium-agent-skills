@@ -29,9 +29,11 @@ aguardar, sem pedir de novo. `recusado`: suporte. Venda de cripto e carteira USD
 do catálogo, e que `customer_ref` separa clientes. `smoke-custody.mjs`.
 
 **"Quero pagar meus fornecedores em Pix com o saldo."**
-→ `POST /payouts` está em manutenção (`payout.via: "manutencao"`, 503 `em_manutencao`). Oferecer carteira USDT
-(`luniumpay-usdt-wallet`: pagar Pix por chave ou copia e cola) ou a venda de cripto (`luniumpay-crypto-sale`).
-Implementar o payout só se `payout.enabled` estiver `true`.
+→ Ler `GET /saldo`: com `saque_pix_disponivel: true`, implementar `POST /payouts` (`luniumpay-custody`): mínimo
+R$ 6,00 (`pix_rules`), taxa `saque_fee_total_bps` lida da API, `max_debited_cents`, `external_id`, acompanhar
+`processing` → `sent`. Senão, mostrar `saque_pix_situacao` (`manutencao` = ainda não liberado para a conta,
+`indisponivel` = tentar em minutos) e oferecer carteira USDT (`luniumpay-usdt-wallet`: pagar Pix por chave ou
+copia e cola) ou a venda de cripto (`luniumpay-crypto-sale`).
 
 **"Meu SaaS vende planos; quero checkout Pix e liberar o plano quando pagar."**
 → `pix-charge` (cripto ou saldo, conforme o dono) + `luniumpay-webhooks`. Liberar o plano só com `paid` e
@@ -54,13 +56,19 @@ estados em português, retenção dita com clareza.
 **"Deu erro limite_do_pagador."**
 → Ler `limits.available_cents`; oferecer valor menor; explicar faixa de confiança; não fracionar.
 
+**"Deu erro e o agente ficou tentando de novo."**
+→ Decidir por `retryable`: `true` → esperar `retry_after_s` (ou `Retry-After`) e repetir a mesma chamada, com o
+mesmo `external_id`, consultando antes pelo `external_id` se era uma criação; `false` → não repetir e seguir a
+`acao`; sem o campo → seguir a `acao`; `acao` desconhecida sem `retryable` → mostrar `detail` e parar. Sem prazo
+na resposta, espera crescente e limitada. Nunca laço infinito (`references/erros.md`).
+
 **"Deu pagador_bloqueado."**
 → Informar que esse CPF/CNPJ não pode pagar por ali e que o desbloqueio é pedido ao suporte. Nunca trocar o
 documento para o QR sair.
 
 **"Está pending há 10 minutos."**
 → Ler o status: `pending` = ninguém pagou ainda (até `expires_at`). Se `paid` + `settlement_status` não
-`sent`, ver retenção (`hold_hours`, `liberar_em`, `hold_reason`) e `tempos_tipicos`. Não recriar.
+`sent`, ver retenção (`held_hours`, `liberar_em`, `hold_reason`) e `tempos_tipicos`. Não recriar.
 
 **"Vamos para produção."**
 → `doctor.mjs` com a chave live e `references/checklist-producao.md` item a item: upgrade de conta,

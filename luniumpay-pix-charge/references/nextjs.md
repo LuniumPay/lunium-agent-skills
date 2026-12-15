@@ -15,21 +15,24 @@ LUNIUM_CHAIN=polygon
 const BASE = 'https://api.luniumpay.com';
 const headers = { 'X-API-Key': process.env.LUNIUM_API_KEY!, 'Content-Type': 'application/json' };
 
-export type LuniumErro = { erro?: string; acao?: string; detail?: string; agent_guidance?: string; request_id?: string; liberacao?: { status?: string } };
+// `erro` e `acao` sempre; os outros quando presentes. `retryable` diz se a MESMA chamada pode ser repetida.
+export type LuniumErro = { erro?: string; acao?: string; detail?: string; agent_guidance?: string; request_id?: string;
+  retryable?: boolean; retry_after_s?: number; liberacao?: { status?: string } };
 
 export async function lunium<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(BASE + path, { ...init, headers: { ...headers, ...(init?.headers || {}) }, cache: 'no-store' });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(body.detail || body.erro || 'lunium_error'), { lunium: body as LuniumErro, status: r.status });
+  if (!r.ok) throw Object.assign(new Error(body.detail || body.erro || 'lunium_error'), { lunium: body as LuniumErro, status: r.status, retryAfter: r.headers.get('retry-after') });
   return body as T;
 }
 
-// Erros da CONTA (chave, verificação do titular, liberação, manutenção): o pagador não resolve; o dono resolve no painel.
+// Erros da CONTA (chave, verificação do titular, liberação da cobrança; em_manutencao/saque_indisponivel = Pix com
+// saldo não liberado para a conta ou indisponível agora): o pagador não resolve; o dono resolve no painel.
 const DA_CONTA = new Set(['chave_ausente', 'chave_incorreta', 'chave_desconhecida', 'nao_autenticado', 'verificacao_titular_pendente',
-  'recebimento_sem_autorizacao', 'em_manutencao', 'custodia_desligada', 'cashin_indisponivel']);
+  'recebimento_sem_autorizacao', 'em_manutencao', 'saque_indisponivel', 'custodia_desligada', 'cashin_indisponivel']);
 
 /** Converte um erro da LuniumPay na resposta para o SEU frontend, sem 500 genérico e sem vazar detalhe interno. */
-export function respostaDeErro(e: any): { status: number; body: Record<string, unknown> } {
+export function respostaDeErro(e: any): { status: number; body: Record<string, unknown>; headers?: Record<string, string> } {
   const b: LuniumErro | undefined = e?.lunium;
   if (!b?.erro) return { status: 502, body: { erro: 'indisponivel', detail: 'Não foi possível falar com o serviço de pagamento. Tente de novo em instantes.' } };
   if (DA_CONTA.has(b.erro)) {
@@ -37,11 +40,15 @@ export function respostaDeErro(e: any): { status: number; body: Record<string, u
     console.error('[lunium] conta não pronta:', b.erro, b.liberacao?.status || '', b.detail, b.request_id);
     return { status: 503, body: { erro: 'pagamento_indisponivel', detail: 'Pagamento por Pix indisponível no momento. Tente mais tarde.' } };
   }
-  return { status: e.status >= 500 ? 502 : e.status, body: { erro: b.erro, acao: b.acao, detail: b.detail } };
+  // retryable: true → o frontend espera retry_after_s (ou Retry-After) e repete a MESMA chamada; false → não repete.
+  const espera = b.retryable === true ? Math.ceil(Number(b.retry_after_s ?? e.retryAfter)) || undefined : undefined;
+  return { status: e.status >= 500 ? 502 : e.status,
+    body: { erro: b.erro, acao: b.acao, detail: b.detail, ...(b.retryable != null ? { retryable: b.retryable } : {}), ...(espera ? { retry_after_s: espera } : {}) },
+    ...(espera ? { headers: { 'Retry-After': String(espera) } } : {}) };
 }
 
 export const destino = process.env.LUNIUM_DESTINO || (process.env.LUNIUM_PAYOUT_ADDRESS ? 'cripto' : 'saldo');
-// CPF (11) ou CNPJ (14) só dígitos, com dígito verificador. A API não valida o DV: documento errado vira Pix devolvido por divergência de pagador.
+// CPF (11) ou CNPJ (14) só dígitos, com dígito verificador. Valide aqui, sem contar com a API: CPF/CNPJ que não é o de quem paga vira Pix devolvido por divergência de pagador.
 export function documentoValido(doc: string): boolean {
   const d = String(doc).replace(/\D/g, '');
   if (/^(\d)\1+$/.test(d)) return false;
@@ -86,8 +93,11 @@ export async function POST(req: Request) {
       holdReason: charge.hold_reason ?? null,
     });
   } catch (e) {
-    const { status, body } = respostaDeErro(e);
-    return NextResponse.json(body, { status });
+    // retryable: true → o frontend repete a MESMA chamada (mesmo pedidoId = mesmo external_id) e a API devolve a
+    // cobrança original, com QR, ou 409 external_id_divergente. A listagem (GET /cashin/charges) traz só o status,
+    // sem QR: não serve para montar o checkout.
+    const { status, body, headers } = respostaDeErro(e);
+    return NextResponse.json(body, { status, headers });
   }
 }
 ```
@@ -106,12 +116,12 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     return NextResponse.json({
       status: s.status, settlement: s.settlement_status, proof: s.settlement_proof, liberado,
       txUrl: s.settlement_tx_url, e2e: s.e2e,
-      // retenção local: horas + data; motivo só quando a API gravou (nunca deduza)
-      holdHours: s.hold_hours ?? 0, liberarEm: s.liberar_em ?? null, holdReason: s.hold_reason ?? null,
+      // retenção local: horas + data; motivo só quando a API gravou (nunca deduza). No status é held_hours (hold_hours só na criação).
+      holdHours: s.held_hours ?? 0, liberarEm: s.liberar_em ?? null, holdReason: s.hold_reason ?? null,
     });
   } catch (e) {
-    const { status, body } = respostaDeErro(e);
-    return NextResponse.json(body, { status });
+    const { status, body, headers } = respostaDeErro(e);
+    return NextResponse.json(body, { status, headers });
   }
 }
 ```
@@ -140,5 +150,6 @@ export async function POST(req: Request) {
 ```
 
 Frontend: renderize `<img src={qrImageUrl}>` e um botão "copiar" com `qrCopyPaste`.
-Faça polling em `/api/cobranca/{id}` a cada 5 s até `liberado` ou `expiresAt`. Componente pronto em
+Faça polling em `/api/cobranca/{id}` a cada 5 s até `liberado` ou `expiresAt`; resposta com `retryable: true`
+espera `retry_after_s` antes da próxima leitura, e `retryable: false` para o polling. Componente pronto em
 `checkout-react.md` (inclui a mensagem de retenção).

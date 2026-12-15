@@ -5,7 +5,7 @@
     "url": "https://github.com/LuniumPay",
     "email": "contato@luniumpay.com"
   },
-  "description": "LuniumPay Agent Skills 3.0: Pix ⇄ stablecoin no Brasil por API. Instale 'luniumpay' para o hub ou cada skill separada.",
+  "description": "LuniumPay Agent Skills 3.1.0: Pix ⇄ stablecoin no Brasil por API. Instale 'luniumpay' para o hub ou cada skill separada.",
   "plugins": [
     {
       "name": "luniumpay",
@@ -19,7 +19,7 @@
         "brazil",
         "payments"
       ],
-      "version": "3.0.2"
+      "version": "3.1.0"
     },
     {
       "name": "luniumpay-pix-charge",
@@ -33,12 +33,12 @@
         "brazil",
         "payments"
       ],
-      "version": "3.0.2"
+      "version": "3.1.0"
     },
     {
       "name": "luniumpay-custody",
       "source": "./luniumpay-custody",
-      "description": "Saldo em reais sem carteira fixa: subcontas por cliente, retenção e carência, saque em cripto, transferências; Pix com saldo (em manutenção na produção).",
+      "description": "Saldo em reais sem carteira fixa: subcontas por cliente, retenção e carência, saque em cripto, transferências; Pix com saldo (liberado por conta: saque_pix_disponivel).",
       "category": "payments",
       "tags": [
         "pix",
@@ -47,7 +47,7 @@
         "brazil",
         "payments"
       ],
-      "version": "3.0.2"
+      "version": "3.1.0"
     },
     {
       "name": "luniumpay-webhooks",
@@ -61,7 +61,7 @@
         "brazil",
         "payments"
       ],
-      "version": "3.0.2"
+      "version": "3.1.0"
     },
     {
       "name": "luniumpay-crypto-sale",
@@ -75,7 +75,7 @@
         "brazil",
         "payments"
       ],
-      "version": "3.0.2"
+      "version": "3.1.0"
     },
     {
       "name": "luniumpay-usdt-wallet",
@@ -89,7 +89,7 @@
         "brazil",
         "payments"
       ],
-      "version": "3.0.2"
+      "version": "3.1.0"
     },
     {
       "name": "luniumpay-verify-payment",
@@ -103,7 +103,7 @@
         "brazil",
         "payments"
       ],
-      "version": "3.0.2"
+      "version": "3.1.0"
     }
   ]
 }
